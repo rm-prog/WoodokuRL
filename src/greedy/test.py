@@ -1,22 +1,38 @@
 import jax
 import jax.numpy as jnp
 from functools import partial
-from src.greedy.score_func import zero_score
+import time
+
+from src.sim.simulation import simulate_games
+from src.greedy.score_func import largest_empty_rectangle_score
 from src.greedy.greedy_agent import greedy_with_order
-from src.env.tiles import TILES, print_tiles
-from src.env.actions import apply_move_flat
-from src.env.game import Game
 
-grid = jnp.zeros((9,9), dtype=int)
+greedy_largest_rectangle_fn = partial(
+	greedy_with_order,
+	score_fn=largest_empty_rectangle_score,
+)
 
-tiles = jnp.array([TILES[5], TILES[5], TILES[5]])
+N = 1
+master_key = jax.random.key(0)
+keys = jax.random.split(master_key, N)
 
-greedy_zero = partial(greedy_with_order, score_fn = zero_score)
+greedy_rectangle_games = partial(
+	simulate_games,
+	num_games=1,
+	func=greedy_largest_rectangle_fn,
+)
 
-print_tiles(tiles)
-print(greedy_zero(grid, tiles, jax.random.key(0)))
-tiles = jnp.array([TILES[2], TILES[4], TILES[12]])
-print_tiles(tiles)
-print(greedy_zero(grid, tiles, jax.random.key(1)))
+sum_of_averages = 0
+total_time = 0
 
-game = Game()
+for key in keys:
+	start = time.perf_counter()
+	scores = greedy_rectangle_games(key).block_until_ready()
+	elapsed = time.perf_counter() - start
+	total_time += elapsed
+	print(f"Time: {elapsed:.2f}s")
+	print(scores)
+	sum_of_averages += jnp.average(scores)
+
+print("Average: ", sum_of_averages / N)
+print("Total time: ", total_time)
