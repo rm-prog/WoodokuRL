@@ -7,7 +7,7 @@ from src.env.actions import step
 import jax
 import jax.numpy as jnp
 
-def greedy_with_order(grid, tiles, score_fn):
+def greedy_with_order(grid, tiles, key, score_fn):
 
     actions = jnp.arange(GRID_SIZE * GRID_SIZE)
 

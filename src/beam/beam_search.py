@@ -6,7 +6,7 @@ from src.config import GRID_SIZE
 from src.env.tiles import TILE_PERMS
 from src.env.actions import step, has_valid_placements
 
-def beam_search_with_order(grid, tiles, score_fn, beam_width_step1=81, beam_width_step2=10):
+def beam_search_with_order(grid, tiles, key, score_fn, beam_width_step1=81, beam_width_step2=10):
 
     actions = jnp.arange(GRID_SIZE * GRID_SIZE)
 
@@ -109,6 +109,7 @@ def beam_search_with_order(grid, tiles, score_fn, beam_width_step1=81, beam_widt
 def beam_search_topk(
     grid,
     tiles,
+    key,
     score_fn,
     K=10,
     beam_width_step1=81,

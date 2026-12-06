@@ -9,11 +9,11 @@ from src.env.actions import step, has_valid_placements
 def simulate_games(key, num_games, func):
     def play_step(carry):
         grid, key, score, alive = carry
-        key, subkey = jax.random.split(key)
-        tiles = generate_tiles(subkey, grid)
+        key, tile_key, decision_key = jax.random.split(key, 3)
+        tiles = generate_tiles(tile_key, grid)
 
         def do_step(_):
-            moves = func(grid, tiles)
+            moves = func(grid, tiles, decision_key)
             _, perm, a1, a2, a3 = moves
             tiles_ordered = jnp.take(tiles, perm, axis=0)
             actions = jnp.array([a1, a2, a3])

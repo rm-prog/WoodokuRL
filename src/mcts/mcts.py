@@ -1,5 +1,3 @@
-from functools import partial
-
 import jax
 import jax.numpy as jnp
 
@@ -8,7 +6,7 @@ from src.env.actions import clear_lines, step
 from src.mcts.rollout import rollout
 from src.mcts.selection import select
 from src.mcts.expansion import expand
-from src.mcts.tree import init_tree, update, update_node, add_child
+from src.mcts.tree import init_tree, add_child
 from src.mcts.backprop import backprop
 
 from src.env.tiles import TILE_PERMS
@@ -54,7 +52,7 @@ def mcts_iteration(tree, grid, root_tiles, key):
     return tree
 
 @jax.jit
-def three_move_mcts(grid, tiles):
+def three_move_mcts(grid, tiles, key):
 
     available_tiles = jnp.ones(3, dtype=jnp.bool_)
 
@@ -87,7 +85,6 @@ def three_move_mcts(grid, tiles):
         grid, available_tiles, valid, action = one_mcts(grid, tiles, available_tiles, subkey)
         return (grid, available_tiles, key), (valid, action)
 
-    key = jax.random.key(0)
     (final_grid, final_available_tiles, _), (validities, actions) = jax.lax.scan(
         body,
         (grid, available_tiles, key),

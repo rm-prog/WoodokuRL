@@ -1,5 +1,9 @@
 import jax
-import jax.numpy as jnp
 
-def decide_moves(field: jnp.array, tiles):
-    key = jax.random.key(42)
+from src.mcts.policy import random_policy
+
+@jax.jit
+def random_agent(grid, tiles, key):
+    perm, a1, a2, a3, _ = random_policy(grid, tiles, key)
+    return 0, perm, a1, a2, a3
+    
