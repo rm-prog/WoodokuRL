@@ -91,100 +91,28 @@ def all_tiles_valid_mask(field):
     return jnp.any(legal, axis=(1, 2))                              # (T,)
 
 
-# @jax.jit
-# def generate_tiles(key, field):
-#     key, subkey = jax.random.split(key)
-#     perm = jax.random.permutation(subkey, TILES.shape[0])
-
-#     tile_has_valid = all_tiles_valid_mask(field)   # (T,), original tile order
-#     valids = tile_has_valid[perm]                   # reordered to match shuffle
-#     has_any = jnp.any(valids)
-
-#     def pick(_):
-#         idx = jnp.argmax(valids.astype(jnp.int32))
-#         first_idx = perm[idx]
-#         k1, k2 = jax.random.split(key)
-#         r1 = jax.random.randint(k1, (), 0, TILES.shape[0])
-#         r2 = jax.random.randint(k2, (), 0, TILES.shape[0])
-#         return jnp.stack([first_idx, r1, r2])
-
-#     def fallback(_):
-#         k0, k1, k2 = jax.random.split(key, 3)
-#         r1 = jax.random.randint(k0, (), 0, TILES.shape[0])
-#         r2 = jax.random.randint(k1, (), 0, TILES.shape[0])
-#         r3 = jax.random.randint(k2, (), 0, TILES.shape[0])
-#         return jnp.stack([r1, r2, r3])
-
-#     return lax.cond(has_any, pick, fallback, operand=None)
-
 @jax.jit
 def generate_tiles(key, field):
-    def condition(carry):
-        _, _, has_playable = carry
-        return ~has_playable
+    key, subkey = jax.random.split(key)
+    perm = jax.random.permutation(subkey, TILES.shape[0])
 
-    def generate_candidate(carry):
-        key, _, _ = carry
-        key, batch_key = jax.random.split(key)
+    tile_has_valid = all_tiles_valid_mask(field)   # (T,), original tile order
+    valids = tile_has_valid[perm]                   # reordered to match shuffle
+    has_any = jnp.any(valids)
 
-        batch = jax.random.randint(
-            batch_key,
-            (3,),
-            0,
-            TILES.shape[0],
-        )
+    def pick(_):
+        idx = jnp.argmax(valids.astype(jnp.int32))
+        first_idx = perm[idx]
+        k1, k2 = jax.random.split(key)
+        r1 = jax.random.randint(k1, (), 0, TILES.shape[0])
+        r2 = jax.random.randint(k2, (), 0, TILES.shape[0])
+        return jnp.stack([first_idx, r1, r2])
 
-        shifted = SHIFTED_TILES[batch]
-        overlaps = jnp.einsum(
-            "trcij,ij->trc",
-            shifted,
-            field,
-        )
+    def fallback(_):
+        k0, k1, k2 = jax.random.split(key, 3)
+        r1 = jax.random.randint(k0, (), 0, TILES.shape[0])
+        r2 = jax.random.randint(k1, (), 0, TILES.shape[0])
+        r3 = jax.random.randint(k2, (), 0, TILES.shape[0])
+        return jnp.stack([r1, r2, r3])
 
-        legal = (
-            (overlaps == 0)
-            & SHIFTED_TILES_VALID[batch]
-        )
-
-        tile_is_playable = jnp.any(
-            legal,
-            axis=(1, 2),
-        )
-
-        has_playable = jnp.any(tile_is_playable)
-        return key, batch, has_playable
-
-    _, batch, _ = lax.while_loop(
-        condition,
-        generate_candidate,
-        (
-            key,
-            jnp.zeros((3,), dtype=jnp.int32),
-            jnp.bool_(False),
-        ),
-    )
-
-    # Keep the existing invariant: the first tile is guaranteed playable.
-    # Shifted tiles for batch are (3, 9, 9, 9, 9).
-    shifted = SHIFTED_TILES[batch]
-    overlaps = jnp.einsum(
-        "trcij,ij->trc",
-        shifted,
-        field,
-    )
-    tile_is_playable = jnp.any(
-        (overlaps == 0) & SHIFTED_TILES_VALID[batch],
-        axis=(1, 2),
-    )
-
-    playable_positions = jnp.where(
-        tile_is_playable,
-        jnp.arange(3),
-        jnp.int32(3),
-    )
-    playable_position = jnp.argmin(playable_positions)
-
-    first_tile = batch[playable_position]
-
-    result = batch.at[0].set(first_tile)
-    return result
+    return lax.cond(has_any, pick, fallback, operand=None)
