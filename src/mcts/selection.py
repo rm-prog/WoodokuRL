@@ -4,6 +4,8 @@ from functools import partial
 
 from src.env.actions import clear_lines, step
 
+from src.config import MCTS_MAX_CHILDREN
+
 @jax.jit
 def ucb_score(tree, node_id, c=1.4):
 
@@ -30,14 +32,16 @@ def select(tree, grid, root_tiles):
         def select_by_ucb(carry):
             node_id, grid, total_reward = carry
 
-            children = tree["children_id"][node_id]
+            children_start = tree["children_id"][node_id][0]
+            children_end = tree["children_id"][node_id][1]
+            range = jnp.arange(MCTS_MAX_CHILDREN)
             scores = jnp.where(
-                children >= 0,
-                ucb_score(tree, node_id)[children],
+                range + children_start <= children_end,
+                ucb_score(tree, node_id)[range + children_start],
                 -jnp.inf,
             )
 
-            child_id = children[jnp.argmax(scores)]
+            child_id = range[jnp.argmax(scores)] + children_start
 
             # The action that led from node_id -> child_id
             action = tree["action_from_parent"][child_id]
@@ -58,7 +62,7 @@ def select(tree, grid, root_tiles):
             return carry
 
         should_descend = (
-            jnp.any(tree["children_id"][node_id] >= 0)
+            jnp.any(tree["children_id"][node_id][0] >= 0)
             & (~tree["terminal"][node_id])
             & (tree["depth"][node_id] < 3)
         )
@@ -74,7 +78,7 @@ def select(tree, grid, root_tiles):
         node_id, grid, total_reward = carry
 
         return (
-            jnp.any(tree["children_id"][node_id] >= 0)
+            jnp.any(tree["children_id"][node_id][0] >= 0)
             & (~tree["terminal"][node_id])
             & (tree["depth"][node_id] < 3)
         )

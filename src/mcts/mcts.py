@@ -21,6 +21,7 @@ def run_mcts(grid, root_tiles, tiles_available, key):
     root = 0
 
     tree = add_child(tree, -1, -1, 0, root, tiles_available)
+    tree["next_free"] = 1
 
     keys = jax.random.split(key, MCTS_ITERS)
 

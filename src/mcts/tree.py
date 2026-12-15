@@ -14,7 +14,7 @@ def init_tree():
         "parent_id": -jnp.ones(MCTS_NODES, dtype=jnp.int32),
         "tiles_available": jnp.zeros((MCTS_NODES, 3), dtype=jnp.bool_),
         "action_from_parent": jnp.zeros(MCTS_NODES, dtype=jnp.int32),
-        "children_id": -jnp.ones((MCTS_NODES, MCTS_MAX_CHILDREN), dtype=jnp.int32),
+        "children_id": -jnp.ones((MCTS_NODES, 2), dtype=jnp.int32),
         "visits": jnp.zeros(MCTS_NODES, dtype=jnp.int32),
         "value_sum": jnp.zeros(MCTS_NODES, dtype=jnp.float32),
         "depth": -jnp.ones(MCTS_NODES, dtype=jnp.int32), 
@@ -49,7 +49,7 @@ def update_node(tree, node_id, value):
 
 @jax.jit
 def add_child(tree, parent_id, action, depth, child_id, tiles_available):
-    tree["children_id"] = tree["children_id"].at[parent_id, action].set(child_id)
+    tree["children_id"] = tree["children_id"].at[parent_id, 1].set(child_id)
     tree["parent_id"] = tree["parent_id"].at[child_id].set(parent_id)
     tree["action_from_parent"] = tree["action_from_parent"].at[child_id].set(action)
     tree["depth"] = tree["depth"].at[child_id].set(depth)
