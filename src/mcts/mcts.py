@@ -1,15 +1,13 @@
 import jax
 import jax.numpy as jnp
 
-from src.config import MCTS_ITERS
+from src.config import MCTS_ITERS, MCTS_ROLLOUTS, MCTS_ROLLOUT_DEPTH
 from src.env.actions import clear_lines, step
 from src.mcts.rollout import rollout
 from src.mcts.selection import select
 from src.mcts.expansion import expand
 from src.mcts.tree import init_tree, add_child
 from src.mcts.backprop import backprop
-
-from src.env.tiles import TILE_PERMS
 
 @jax.jit
 def q_value(tree):
@@ -38,7 +36,7 @@ def run_mcts(grid, root_tiles, tiles_available, key):
     return jax.lax.cond(
         any_valid,
         lambda _: best_action,
-        lambda _: -1,
+        lambda _: jnp.int16(-1),
         operand=None)
 
 @jax.jit
@@ -50,11 +48,11 @@ def mcts_iteration(tree, grid, root_tiles, key):
     available_tiles = tree["tiles_available"][chosen_child]
 
     def rollout_fn(rollout_key):
-        return rollout(chosen_grid, root_tiles, available_tiles, rollout_key, total_reward)
+        return rollout(chosen_grid, root_tiles, available_tiles, rollout_key, total_reward, depth=MCTS_ROLLOUT_DEPTH)
     
-    rollout_keys = jax.random.split(rollout_key, 5)
+    rollout_keys = jax.random.split(rollout_key, MCTS_ROLLOUTS)
     values = jax.vmap(rollout_fn)(rollout_keys)
-    tree = backprop(tree, chosen_child, values.sum(), visit_increment=5)
+    tree = backprop(tree, chosen_child, values.sum(), visit_increment=MCTS_ROLLOUTS)
 
     return tree
 
@@ -100,7 +98,7 @@ def three_move_mcts(grid, tiles, key):
 
     def decode_action(action):
         def invalid_action(_):
-            return -1, -1   
+            return jnp.int16(-1), jnp.int16(-1)
         tile_idx = action // 81
         position = action % 81
         return jax.lax.cond(
