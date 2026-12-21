@@ -44,11 +44,17 @@ def run_mcts(grid, root_tiles, tiles_available, key):
 @jax.jit
 def mcts_iteration(tree, grid, root_tiles, key):
     idx, selected_grid, total_reward = select(tree, grid, root_tiles)
-    tree, chosen_child, chosen_grid, reward = expand(tree, idx, selected_grid, root_tiles, key)
+    expand_key, rollout_key = jax.random.split(key)
+    tree, chosen_child, chosen_grid, reward = expand(tree, idx, selected_grid, root_tiles, expand_key)
     total_reward = total_reward + reward
     available_tiles = tree["tiles_available"][chosen_child]
-    value = rollout(chosen_grid, root_tiles, available_tiles, key, total_reward)
-    tree = backprop(tree, chosen_child, value)
+
+    def rollout_fn(rollout_key):
+        return rollout(chosen_grid, root_tiles, available_tiles, rollout_key, total_reward)
+    
+    rollout_keys = jax.random.split(rollout_key, 5)
+    values = jax.vmap(rollout_fn)(rollout_keys)
+    tree = backprop(tree, chosen_child, values.sum(), visit_increment=5)
 
     return tree
 

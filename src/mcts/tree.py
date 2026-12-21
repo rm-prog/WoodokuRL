@@ -38,8 +38,8 @@ def update(tree, indices, values, selected):
 
 
 @jax.jit
-def update_node(tree, node_id, value):
-    tree["visits"] = tree["visits"].at[node_id].add(1)
+def update_node(tree, node_id, value, visit_increment=1):
+    tree["visits"] = tree["visits"].at[node_id].add(visit_increment)
     tree["value_sum"] = tree["value_sum"].at[node_id].add(value)
     return tree
 

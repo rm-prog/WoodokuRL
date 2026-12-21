@@ -4,7 +4,7 @@ import jax.numpy as jnp
 from src.mcts.tree import update_node
 
 @jax.jit
-def backprop(tree, node_id, value):
+def backprop(tree, node_id, value, visit_increment=1):
 
     def cond_fn(carry):
         tree, node_id = carry
@@ -13,7 +13,7 @@ def backprop(tree, node_id, value):
     def body_fn(carry):
         tree, node_id = carry
 
-        tree = update_node(tree, node_id, value)
+        tree = update_node(tree, node_id, value, visit_increment)
         parent_id = tree["parent_id"][node_id]
 
         return tree, parent_id
