@@ -7,7 +7,7 @@ from src.env.actions import clear_lines, step
 from src.config import MCTS_MAX_CHILDREN
 
 @jax.jit
-def ucb_score(tree, node_id, c=1.4):
+def ucb_score(tree, node_id, c=20.0):
 
     visits = tree["visits"]
     value_sum = tree["value_sum"]
