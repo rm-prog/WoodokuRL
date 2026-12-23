@@ -43,11 +43,7 @@ def _masked_puct_action(key, tree, node_index, legal_actions, exploration):
     priors = jnp.where(legal_actions, priors, 0.0)
 
     child_visits = tree.children_visits[node_index]
-    q_values = (
-        tree.children_rewards[node_index]
-        + tree.children_discounts[node_index]
-        * tree.children_values[node_index]
-    )
+    q_values = mctx.qtransform_by_parent_and_siblings(tree, node_index)
     parent_visits = tree.node_visits[node_index].astype(jnp.float32)
     exploration_bonus = (
         exploration
