@@ -43,7 +43,6 @@ def select(tree, grid, root_tiles):
 
             child_id = range[jnp.argmax(scores)] + children_start
 
-            # The action that led from node_id -> child_id
             action = tree["action_from_parent"][child_id]
 
             tile_idx = action // 81

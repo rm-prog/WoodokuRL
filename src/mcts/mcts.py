@@ -48,11 +48,11 @@ def mcts_iteration(tree, grid, root_tiles, key):
     available_tiles = tree["tiles_available"][chosen_child]
 
     def rollout_fn(rollout_key):
-        return rollout(chosen_grid, root_tiles, available_tiles, rollout_key, total_reward, depth=MCTS_ROLLOUT_DEPTH)
+        return rollout(chosen_grid, root_tiles, available_tiles, rollout_key, total_reward)
     
-    rollout_keys = jax.random.split(rollout_key, MCTS_ROLLOUTS)
+    rollout_keys = jax.random.split(rollout_key, 256)
     values = jax.vmap(rollout_fn)(rollout_keys)
-    tree = backprop(tree, chosen_child, values.sum(), visit_increment=MCTS_ROLLOUTS)
+    tree = backprop(tree, chosen_child, values.sum(), visit_increment=256)
 
     return tree
 

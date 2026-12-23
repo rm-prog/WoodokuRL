@@ -1,3 +1,5 @@
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 from jax import lax
@@ -6,8 +8,8 @@ from src.env.actions import step
 from src.sim.simulation import generate_tiles
 from src.env.tiles import SHIFTED_TILES, SHIFTED_TILES_VALID
 
-@jax.jit
-def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=5):
+@partial(jax.jit, static_argnames=("depth",))
+def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
 
     def rollout_from_available(current_grid, tiles, available_tiles, key):
         next_key, sample_key = jax.random.split(key)

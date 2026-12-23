@@ -11,10 +11,14 @@ def main():
     key = jax.random.key(0)
     simulate_one_game = partial(simulate_games, num_games=1, func=three_move_mcts)
 
+    start = time.perf_counter()
     warmup_scores = simulate_one_game(key)
     warmup_scores.block_until_ready()
+    elapsed_warmup = time.perf_counter() - start
+    print(f"Warmup game score: {warmup_scores[0]}")
+    print(f"Elapsed time for warmup game: {elapsed_warmup:.2f}s")
 
-    num_iterations = 10
+    num_iterations = 1
     start = time.perf_counter()
     for iteration in range(num_iterations):
         key, game_key = jax.random.split(key)
