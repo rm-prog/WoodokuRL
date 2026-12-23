@@ -42,6 +42,26 @@ def test_mctx_returns_a_legal_action():
     assert bool(_legal_action_mask(grid, tiles, available)[action])
 
 
+def test_mctx_stops_at_last_available_root_tile():
+    grid = jnp.zeros((9, 9), dtype=jnp.int32)
+    tiles = jnp.array([0, 5, 11], dtype=jnp.int32)
+    available = jnp.array([False, True, False])
+
+    action = mctx_woodoku_action(
+        grid,
+        tiles,
+        available,
+        jax.random.key(4),
+        num_simulations=4,
+        num_rollouts=1,
+        rollout_depth=1,
+    )
+    action.block_until_ready()
+
+    assert 0 <= int(action) < 243
+    assert int(action) // 81 == 1
+
+
 def test_mctx_returns_negative_one_when_no_move_is_legal():
     grid = jnp.ones((9, 9), dtype=jnp.int32)
     tiles = jnp.array([0, 5, 11], dtype=jnp.int32)
@@ -99,3 +119,4 @@ def test_simulate_one_game_with_mctx_policy():
 
     assert scores.shape == (1,)
     assert bool(scores[0] >= 0)
+    print(f"Mctx one-game score: {int(scores[0])}")

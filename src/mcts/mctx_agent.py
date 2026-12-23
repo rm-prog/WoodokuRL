@@ -179,6 +179,7 @@ def mctx_woodoku_action(
         embedding=embedding,
     )
     recurrent_fn = _make_recurrent_fn(num_rollouts, rollout_depth)
+    max_depth = jnp.sum(available_tiles.astype(jnp.int32))
 
     def search(_):
         def root_action_selection_fn(rng_key, tree, node_index):
@@ -202,7 +203,7 @@ def mctx_woodoku_action(
             root_action_selection_fn=root_action_selection_fn,
             interior_action_selection_fn=interior_action_selection_fn,
             num_simulations=num_simulations,
-            max_depth=NUM_TILE_SLOTS,
+            max_depth=max_depth,
             invalid_actions=invalid_actions,
         )
         root_visits = tree.children_visits[0, 0]
