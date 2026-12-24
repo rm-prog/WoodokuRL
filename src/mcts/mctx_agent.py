@@ -66,9 +66,9 @@ def _make_recurrent_fn(num_rollouts, rollout_depth):
         def apply_move(_):
             tile_slot = action // POSITIONS_PER_TILE
             position = action % POSITIONS_PER_TILE
-            next_grid, _, reward = step(grid, tiles[tile_slot], position)
+            next_grid, _, _ = step(grid, tiles[tile_slot], position)
             next_available = available_tiles.at[tile_slot].set(False)
-            return next_grid, next_available, reward.astype(jnp.float32)
+            return next_grid, next_available, jnp.float32(0.0)
 
         def keep_state(_):
             return grid, available_tiles, jnp.float32(0.0)

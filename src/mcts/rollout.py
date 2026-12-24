@@ -5,11 +5,15 @@ import jax.numpy as jnp
 from jax import lax
 
 from src.env.actions import step
+from src.greedy.score_func import empty_lines_score
 from src.sim.simulation import generate_tiles
 from src.env.tiles import SHIFTED_TILES, SHIFTED_TILES_VALID
 
 @partial(jax.jit, static_argnames=("depth",))
 def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
+    # Preserve the existing argument for callers; values now use only the
+    # terminal board heuristic, not rewards accumulated along the path.
+    del previous_reward
 
     def rollout_from_available(current_grid, tiles, available_tiles, key):
         next_key, sample_key = jax.random.split(key)
@@ -21,20 +25,18 @@ def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
             return (
                 current_grid,
                 available_tiles,
-                jnp.float32(0),
                 next_key,
                 jnp.bool_(False),
             )
 
         def legal_move(_):
-            new_grid, valid, reward = step(
+            new_grid, valid, _ = step(
                 current_grid, tiles[tile_slot], position
             )
             new_available_tiles = available_tiles.at[tile_slot].set(False)
             return (
                 jnp.where(valid, new_grid, current_grid),
                 new_available_tiles,
-                jnp.where(valid, reward, 0).astype(jnp.float32),
                 next_key,
                 valid,
             )
@@ -50,7 +52,7 @@ def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
         return rollout_from_available(current_grid, tiles, available, next_key)
 
     def body(carry, _):
-        grid, available, total_reward, key, active = carry
+        grid, available, key, active = carry
 
         def do_move(_):
             def use_root_tiles(_):
@@ -59,7 +61,7 @@ def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
             def draw_new_tiles(_):
                 return rollout_from_random(grid, key)
 
-            new_grid, new_available, reward, new_key, has_move = lax.cond(
+            new_grid, new_available, new_key, has_move = lax.cond(
                 jnp.any(available),
                 use_root_tiles,
                 draw_new_tiles,
@@ -68,7 +70,6 @@ def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
             return (
                 new_grid,
                 new_available,
-                total_reward + reward,
                 new_key,
                 has_move,
             )
@@ -79,14 +80,16 @@ def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
         new_carry = lax.cond(active, do_move, stay_inactive, operand=None)
         return new_carry, None
 
-    (final_grid, _, total_reward, _, _), _ = lax.scan(
+    (final_grid, _, _, completed), _ = lax.scan(
         body,
-        (grid, available_tiles, 0.0, key, jnp.bool_(True)),
+        (grid, available_tiles, key, jnp.bool_(True)),
         xs=None,
         length=depth,
     )
 
-    return total_reward + previous_reward
+    return jnp.where(completed, empty_lines_score(final_grid), 0).astype(
+        jnp.float32
+    )
 
 
 def sample_legal_move(grid, tiles, available_tiles, key):
