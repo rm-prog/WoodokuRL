@@ -143,7 +143,7 @@ def mctx_woodoku_action(
     num_simulations=MCTS_ITERS,
     num_rollouts=MCTS_ROLLOUTS,
     rollout_depth=MCTS_ROLLOUT_DEPTH,
-    exploration=1.4,
+    exploration=50,
 ):
     """Runs Mctx on one Woodoku state and returns a slot/position action.
 
@@ -231,7 +231,7 @@ def three_move_mctx(
     num_simulations=MCTS_ITERS,
     num_rollouts=MCTS_ROLLOUTS,
     rollout_depth=MCTS_ROLLOUT_DEPTH,
-    exploration=1.4,
+    exploration=50,
 ):
     """Mctx-backed replacement for ``three_move_mcts`` with the same output."""
     initial_available = jnp.ones((NUM_TILE_SLOTS,), dtype=jnp.bool_)
