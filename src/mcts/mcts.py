@@ -9,35 +9,66 @@ from src.mcts.expansion import expand
 from src.mcts.tree import init_tree, add_child
 from src.mcts.backprop import backprop
 
+NUM_ROOT_TREES = 5
+
+
 @jax.jit
 def q_value(tree):
     return tree["value_sum"] / (tree["visits"] + 1e-8)
 
+
 @jax.jit
 def run_mcts(grid, root_tiles, tiles_available, key):
-    tree = init_tree()
-    root = 0
+    def run_one_root(root_key):
+        tree = init_tree()
+        root = 0
 
-    tree = add_child(tree, -1, -1, 0, root, tiles_available)
-    tree["next_free"] = 1
+        tree = add_child(tree, -1, -1, 0, root, tiles_available)
+        tree["next_free"] = 1
 
-    keys = jax.random.split(key, MCTS_ITERS)
+        keys = jax.random.split(root_key, MCTS_ITERS)
 
-    def body(tree, key):
-        tree = mcts_iteration(tree, grid, root_tiles, key)
-        return tree, None
+        def body(tree, iteration_key):
+            tree = mcts_iteration(tree, grid, root_tiles, iteration_key)
+            return tree, None
 
-    tree, _ = jax.lax.scan(body, tree, keys)
-    scores = jnp.where((tree["value_sum"] > 0) & (tree["depth"] == 1), q_value(tree), -jnp.inf)
-    any_valid = jnp.any(scores > -jnp.inf)
-    best_idx = jnp.argmax(scores)
-    best_action = tree["action_from_parent"][best_idx]
+        tree, _ = jax.lax.scan(body, tree, keys)
+
+        depth_one = tree["depth"] == 1
+        valid_action = depth_one & (tree["action_from_parent"] >= 0)
+        action_indices = jnp.where(valid_action, tree["action_from_parent"], 0)
+
+        visits = jnp.zeros(243, dtype=jnp.int32).at[action_indices].add(
+            jnp.where(valid_action, tree["visits"], 0)
+        )
+        value_sum = jnp.zeros(243, dtype=jnp.float32).at[action_indices].add(
+            jnp.where(valid_action, tree["value_sum"], 0.0)
+        )
+        return visits, value_sum
+
+    root_keys = jax.random.split(key, NUM_ROOT_TREES)
+    _, (visits_by_root, values_by_root) = jax.lax.scan(
+        lambda carry, root_key: (carry, run_one_root(root_key)),
+        jnp.int32(0),
+        root_keys,
+    )
+
+    visits = jnp.sum(visits_by_root, axis=0)
+    value_sum = jnp.sum(values_by_root, axis=0)
+    aggregate_q = value_sum / (visits.astype(jnp.float32) + 1e-8)
+
+    any_valid = jnp.any(visits > 0)
+    best_action = jnp.argmax(jnp.where(visits > 0, aggregate_q, -jnp.inf)).astype(
+        jnp.int16
+    )
 
     return jax.lax.cond(
         any_valid,
         lambda _: best_action,
         lambda _: jnp.int16(-1),
-        operand=None)
+        operand=None,
+    )
+
 
 @jax.jit
 def mcts_iteration(tree, grid, root_tiles, key):
@@ -55,6 +86,7 @@ def mcts_iteration(tree, grid, root_tiles, key):
     tree = backprop(tree, chosen_child, values.sum(), visit_increment=256)
 
     return tree
+
 
 @jax.jit
 def three_move_mcts(grid, tiles, key):

@@ -19,6 +19,7 @@ from src.mcts.rollout import rollout
 NUM_TILE_SLOTS = 3
 POSITIONS_PER_TILE = 81
 NUM_WOODOKU_ACTIONS = NUM_TILE_SLOTS * POSITIONS_PER_TILE
+NUM_ROOT_TREES = 5
 
 @jax.jit
 def _legal_action_mask(grid, tiles, available_tiles):
@@ -147,6 +148,9 @@ def mctx_woodoku_action(
 ):
     """Runs Mctx on one Woodoku state and returns a slot/position action.
 
+    Five independent MCTX root trees are run in the same batched search and
+    their root visit counts are summed before choosing the final action.
+
     Args:
         grid: Integer board with shape ``(9, 9)``.
         tiles: Tile IDs for the current hand, shape ``(3,)``.
@@ -162,16 +166,28 @@ def mctx_woodoku_action(
         returns ``-1`` when the current hand has no legal placement.
     """
     legal_actions = _legal_action_mask(grid, tiles, available_tiles)
-    invalid_actions = (~legal_actions)[None, :]
+    invalid_actions = jnp.broadcast_to(
+        (~legal_actions)[None, :],
+        (NUM_ROOT_TREES, NUM_WOODOKU_ACTIONS),
+    )
+    prior_logits = jnp.broadcast_to(
+        jnp.where(legal_actions, 0.0, -jnp.inf)[None, :],
+        (NUM_ROOT_TREES, NUM_WOODOKU_ACTIONS),
+    )
     embedding = (
-        grid[None, ...],
-        tiles[None, ...],
-        available_tiles[None, ...],
-        legal_actions[None, ...],
+        jnp.broadcast_to(grid[None, ...], (NUM_ROOT_TREES, 9, 9)),
+        jnp.broadcast_to(tiles[None, ...], (NUM_ROOT_TREES, 3)),
+        jnp.broadcast_to(
+            available_tiles[None, ...], (NUM_ROOT_TREES, 3)
+        ),
+        jnp.broadcast_to(
+            legal_actions[None, ...],
+            (NUM_ROOT_TREES, NUM_WOODOKU_ACTIONS),
+        ),
     )
     root = mctx.RootFnOutput(
-        prior_logits=jnp.where(legal_actions, 0.0, -jnp.inf)[None, :],
-        value=jnp.zeros((1,), dtype=jnp.float32),
+        prior_logits=prior_logits,
+        value=jnp.zeros((NUM_ROOT_TREES,), dtype=jnp.float32),
         embedding=embedding,
     )
     recurrent_fn = _make_recurrent_fn(num_rollouts, rollout_depth)
@@ -202,7 +218,7 @@ def mctx_woodoku_action(
             max_depth=max_depth,
             invalid_actions=invalid_actions,
         )
-        root_visits = tree.children_visits[0, 0]
+        root_visits = jnp.sum(tree.children_visits[:, 0, :], axis=0)
         return jnp.argmax(jnp.where(legal_actions, root_visits, -1)).astype(
             jnp.int32
         )

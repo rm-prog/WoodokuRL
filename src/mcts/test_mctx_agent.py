@@ -102,6 +102,7 @@ def test_three_move_wrapper_matches_simulation_policy_contract():
     assert jnp.array_equal(jnp.sort(tile_slots), jnp.arange(3))
     assert bool(jnp.all((actions >= 0) & (actions < 243)))
 
+
 def test_simulate_one_game_with_mctx_policy():
     mctx_policy = partial(
         three_move_mctx,
@@ -120,3 +121,31 @@ def test_simulate_one_game_with_mctx_policy():
     assert scores.shape == (1,)
     assert bool(scores[0] >= 0)
     print(f"Mctx one-game score: {int(scores[0])}")
+
+
+def test_simulate_five_games_sequentially_with_mctx_policy():
+    mctx_policy = partial(
+        three_move_mctx,
+        num_simulations=4,
+        num_rollouts=1,
+        rollout_depth=1,
+    )
+
+    game_keys = jax.random.split(jax.random.key(3), 5)
+    scores = []
+
+    for game_key in game_keys:
+        score = simulate_games(
+            game_key,
+            num_games=1,
+            func=mctx_policy,
+        )
+        score.block_until_ready()
+
+        assert score.shape == (1,)
+        assert bool(score[0] >= 0)
+        score_value = int(score[0])
+        scores.append(score_value)
+        print(f"Mctx game score: {score_value}")
+
+    assert len(scores) == 5
