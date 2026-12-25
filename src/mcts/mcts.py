@@ -47,11 +47,7 @@ def run_mcts(grid, root_tiles, tiles_available, key):
         return visits, value_sum
 
     root_keys = jax.random.split(key, NUM_ROOT_TREES)
-    _, (visits_by_root, values_by_root) = jax.lax.scan(
-        lambda carry, root_key: (carry, run_one_root(root_key)),
-        jnp.int32(0),
-        root_keys,
-    )
+    visits_by_root, values_by_root = jax.vmap(run_one_root)(root_keys)
 
     visits = jnp.sum(visits_by_root, axis=0)
     value_sum = jnp.sum(values_by_root, axis=0)

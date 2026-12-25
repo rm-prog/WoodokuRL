@@ -21,10 +21,6 @@ def rollout(
     depth=10,
     epsilon=MCTS_ROLLOUT_EPSILON,
 ):
-    # Preserve the existing argument for callers; values now use only the
-    # terminal board heuristic, not rewards accumulated along the path.
-    del previous_reward
-
     def rollout_from_available(current_grid, tiles, available_tiles, key):
         next_key, sample_key = jax.random.split(key)
         tile_slot, position, has_legal_move = sample_legal_move(
@@ -37,10 +33,11 @@ def rollout(
                 available_tiles,
                 next_key,
                 jnp.bool_(False),
+                jnp.float32(0.0),
             )
 
         def legal_move(_):
-            new_grid, valid, _ = step(
+            new_grid, valid, reward = step(
                 current_grid, tiles[tile_slot], position
             )
             new_available_tiles = available_tiles.at[tile_slot].set(False)
@@ -49,6 +46,7 @@ def rollout(
                 new_available_tiles,
                 next_key,
                 valid,
+                reward.astype(jnp.float32) * valid,
             )
 
         return lax.cond(
@@ -62,7 +60,7 @@ def rollout(
         return rollout_from_available(current_grid, tiles, available, next_key)
 
     def body(carry, _):
-        grid, available, key, active = carry
+        grid, available, key, active, score = carry
 
         def do_move(_):
             def use_root_tiles(_):
@@ -71,7 +69,7 @@ def rollout(
             def draw_new_tiles(_):
                 return rollout_from_random(grid, key)
 
-            new_grid, new_available, new_key, has_move = lax.cond(
+            new_grid, new_available, new_key, has_move, reward = lax.cond(
                 jnp.any(available),
                 use_root_tiles,
                 draw_new_tiles,
@@ -82,6 +80,7 @@ def rollout(
                 new_available,
                 new_key,
                 has_move,
+                score + reward,
             )
 
         def stay_inactive(_):
@@ -90,16 +89,15 @@ def rollout(
         new_carry = lax.cond(active, do_move, stay_inactive, operand=None)
         return new_carry, None
 
-    (final_grid, _, _, completed), _ = lax.scan(
+    (final_grid, _, _, completed, rollout_score), _ = lax.scan(
         body,
-        (grid, available_tiles, key, jnp.bool_(True)),
+        (grid, available_tiles, key, jnp.bool_(True), jnp.float32(0.0)),
         xs=None,
         length=depth,
     )
 
-    return jnp.where(completed, empty_lines_score(final_grid), 0).astype(
-        jnp.float32
-    )
+    total_score = previous_reward + rollout_score + empty_lines_score(final_grid)
+    return jnp.where(completed, total_score, 0).astype(jnp.float32)
 
 
 def sample_legal_move(
