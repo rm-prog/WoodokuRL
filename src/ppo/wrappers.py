@@ -6,9 +6,6 @@ from flax import struct
 from functools import partial
 from typing import Optional, Tuple, Union, Any
 from gymnax.environments import environment, spaces
-from brax import envs
-from brax.envs.wrappers.training import EpisodeWrapper, AutoResetWrapper
-import navix as nx
 
 class GymnaxWrapper(object):
     """Base class for Gymnax wrappers."""

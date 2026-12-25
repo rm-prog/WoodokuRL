@@ -3,16 +3,18 @@ import jax.numpy as jnp
 import flax.linen as nn
 import numpy as np
 import optax
+from flax import serialization
 from flax.linen.initializers import constant, orthogonal
-from typing import Sequence, NamedTuple, Any
+from pathlib import Path
+from typing import NamedTuple
 from flax.training.train_state import TrainState
 import distrax
-import gymnax
-from wrappers import LogWrapper, FlattenObservationWrapper
+from src.ppo.wrappers import LogWrapper
+from src.ppo.woodoku_env import Woodoku
 
 
 class ActorCritic(nn.Module):
-    action_dim: Sequence[int]
+    action_dim: int
     activation: str = "tanh"
 
     @nn.compact
@@ -22,31 +24,68 @@ class ActorCritic(nn.Module):
         else:
             activation = nn.tanh
         actor_mean = nn.Dense(
-            64, kernel_init=orthogonal(np.sqrt(2)), bias_init=constant(0.0)
+            64,
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="actor_hidden_0",
         )(x)
         actor_mean = activation(actor_mean)
         actor_mean = nn.Dense(
-            64, kernel_init=orthogonal(np.sqrt(2)), bias_init=constant(0.0)
+            64,
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="actor_hidden_1",
         )(actor_mean)
         actor_mean = activation(actor_mean)
-        actor_mean = nn.Dense(
-            self.action_dim, kernel_init=orthogonal(0.01), bias_init=constant(0.0)
+        actor_logits = nn.Dense(
+            self.action_dim,
+            kernel_init=orthogonal(0.01),
+            bias_init=constant(0.0),
+            name="actor_logits",
         )(actor_mean)
-        pi = distrax.Categorical(logits=actor_mean)
+        pi = distrax.Categorical(logits=actor_logits)
 
         critic = nn.Dense(
-            64, kernel_init=orthogonal(np.sqrt(2)), bias_init=constant(0.0)
+            64,
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="critic_hidden_0",
         )(x)
         critic = activation(critic)
         critic = nn.Dense(
-            64, kernel_init=orthogonal(np.sqrt(2)), bias_init=constant(0.0)
+            64,
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="critic_hidden_1",
         )(critic)
         critic = activation(critic)
-        critic = nn.Dense(1, kernel_init=orthogonal(1.0), bias_init=constant(0.0))(
-            critic
-        )
+        critic = nn.Dense(
+            1,
+            kernel_init=orthogonal(1.0),
+            bias_init=constant(0.0),
+            name="critic_value",
+        )(critic)
 
         return pi, jnp.squeeze(critic, axis=-1)
+
+
+def save_actor_critic(params, output_dir: str | Path) -> None:
+    """Save actor and critic parameter trees as separate Flax msgpack files."""
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    model_params = params["params"]
+
+    for name in ("actor", "critic"):
+        branch_params = {
+            key: value
+            for key, value in model_params.items()
+            if key.startswith(f"{name}_")
+        }
+        if not branch_params:
+            raise ValueError(f"No {name} parameters found in the model tree")
+        (output_dir / f"{name}.msgpack").write_bytes(
+            serialization.to_bytes(branch_params)
+        )
 
 
 class Transition(NamedTuple):
@@ -66,8 +105,8 @@ def make_train(config):
     config["MINIBATCH_SIZE"] = (
         config["NUM_ENVS"] * config["NUM_STEPS"] // config["NUM_MINIBATCHES"]
     )
-    env, env_params = gymnax.make(config["ENV_NAME"])
-    env = FlattenObservationWrapper(env)
+    env = Woodoku()
+    env_params = env.default_params
     env = LogWrapper(env)
 
     def linear_schedule(count):
@@ -278,7 +317,7 @@ if __name__ == "__main__":
         "LR": 2.5e-4,
         "NUM_ENVS": 4,
         "NUM_STEPS": 128,
-        "TOTAL_TIMESTEPS": 5e5,
+        "TOTAL_TIMESTEPS": 500_000,
         "UPDATE_EPOCHS": 4,
         "NUM_MINIBATCHES": 4,
         "GAMMA": 0.99,
@@ -288,10 +327,14 @@ if __name__ == "__main__":
         "VF_COEF": 0.5,
         "MAX_GRAD_NORM": 0.5,
         "ACTIVATION": "tanh",
-        "ENV_NAME": "CartPole-v1",
         "ANNEAL_LR": True,
         "DEBUG": True,
     }
     rng = jax.random.PRNGKey(30)
     train_jit = jax.jit(make_train(config))
     out = train_jit(rng)
+    train_state = out["runner_state"][0]
+    jax.block_until_ready(train_state.params)
+    checkpoint_dir = Path(__file__).resolve().parents[2] / "checkpoints" / "woodoku_ppo"
+    save_actor_critic(train_state.params, checkpoint_dir)
+    print(f"Saved actor and critic parameters to {checkpoint_dir}")
