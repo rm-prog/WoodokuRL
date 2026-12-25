@@ -2,7 +2,8 @@ import jax
 import jax.numpy as jnp
 
 from src.greedy.score_func import empty_lines_score
-from src.mcts.rollout import rollout
+from src.greedy.greedy_agent import greedy_action
+from src.mcts.rollout import rollout, sample_legal_move
 
 
 def _board_with_one_empty_row():
@@ -43,3 +44,31 @@ def test_rollout_that_runs_out_of_legal_moves_scores_zero():
 
     assert float(empty_lines_score(board)) == 1.0
     assert float(value) == 0.0
+
+
+def test_epsilon_zero_uses_empty_lines_greedy_move():
+    board = jnp.zeros((9, 9), dtype=jnp.int32)
+    tiles = jnp.array([0, 0, 0], dtype=jnp.int32)
+    available = jnp.ones((3,), dtype=jnp.bool_)
+
+    expected = greedy_action(board, tiles, available)
+    selected = sample_legal_move(
+        board, tiles, available, jax.random.key(2), epsilon=0.0
+    )
+
+    assert bool(expected[2])
+    assert tuple(map(int, selected)) == tuple(map(int, expected))
+
+
+def test_epsilon_one_returns_a_legal_random_move():
+    board = jnp.zeros((9, 9), dtype=jnp.int32)
+    tiles = jnp.array([0, 5, 11], dtype=jnp.int32)
+    available = jnp.array([False, True, False])
+
+    tile_slot, position, has_move = sample_legal_move(
+        board, tiles, available, jax.random.key(3), epsilon=1.0
+    )
+
+    assert bool(has_move)
+    assert int(tile_slot) == 1
+    assert 0 <= int(position) < 81

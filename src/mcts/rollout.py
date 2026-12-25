@@ -4,13 +4,23 @@ import jax
 import jax.numpy as jnp
 from jax import lax
 
+from src.config import MCTS_ROLLOUT_EPSILON
 from src.env.actions import step
 from src.greedy.score_func import empty_lines_score
+from src.greedy.greedy_agent import greedy_action
 from src.sim.simulation import generate_tiles
 from src.env.tiles import SHIFTED_TILES, SHIFTED_TILES_VALID
 
 @partial(jax.jit, static_argnames=("depth",))
-def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
+def rollout(
+    grid,
+    root_tiles,
+    available_tiles,
+    key,
+    previous_reward,
+    depth=10,
+    epsilon=MCTS_ROLLOUT_EPSILON,
+):
     # Preserve the existing argument for callers; values now use only the
     # terminal board heuristic, not rewards accumulated along the path.
     del previous_reward
@@ -18,7 +28,7 @@ def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
     def rollout_from_available(current_grid, tiles, available_tiles, key):
         next_key, sample_key = jax.random.split(key)
         tile_slot, position, has_legal_move = sample_legal_move(
-            current_grid, tiles, available_tiles, sample_key
+            current_grid, tiles, available_tiles, sample_key, epsilon
         )
 
         def no_legal_move(_):
@@ -92,7 +102,9 @@ def rollout(grid, root_tiles, available_tiles, key, previous_reward, depth=10):
     )
 
 
-def sample_legal_move(grid, tiles, available_tiles, key):
+def sample_legal_move(
+    grid, tiles, available_tiles, key, epsilon=MCTS_ROLLOUT_EPSILON
+):
     # tiles: three tile IDs; available_tiles: bool mask of shape (3,)
     shifted = SHIFTED_TILES[tiles]  # (3, 9, 9, 9, 9)
 
@@ -111,12 +123,21 @@ def sample_legal_move(grid, tiles, available_tiles, key):
     legal_count = jnp.sum(legal)
     legal_indices = jnp.nonzero(legal, size=243, fill_value=0)[0]
 
-    def sample(_):
-        choice = jax.random.randint(key, (), 0, legal_count)
+    choice_key, mode_key = jax.random.split(key)
+
+    def random_move(_):
+        choice = jax.random.randint(choice_key, (), 0, legal_count)
         flat_index = legal_indices[choice]
         tile_slot = flat_index // 81
         position = flat_index % 81
         return tile_slot, position, jnp.bool_(True)
+
+    def guided_move(_):
+        return greedy_action(grid, tiles, available_tiles)
+
+    def choose_move(_):
+        use_random = jax.random.uniform(mode_key) < jnp.clip(epsilon, 0.0, 1.0)
+        return lax.cond(use_random, random_move, guided_move, operand=None)
 
     def no_legal_move(_):
         return (
@@ -125,4 +146,6 @@ def sample_legal_move(grid, tiles, available_tiles, key):
             jnp.bool_(False),
         )
 
-    return lax.cond(legal_count > 0, sample, no_legal_move, operand=None)
+    return lax.cond(
+        legal_count > 0, choose_move, no_legal_move, operand=None
+    )

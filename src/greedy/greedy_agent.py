@@ -3,9 +3,28 @@ import jax.numpy as jnp
 from src.env.tiles import TILE_PERMS
 from src.config import GRID_SIZE
 from src.env.actions import step
+from src.greedy.score_func import empty_lines_score
 
 import jax
 import jax.numpy as jnp
+
+
+@jax.jit
+def greedy_action(grid, tiles, available_tiles):
+    """Choose one legal move maximizing reward plus the empty-lines score."""
+    tile_slots = jnp.repeat(jnp.arange(3), GRID_SIZE * GRID_SIZE)
+    actions = jnp.tile(jnp.arange(GRID_SIZE * GRID_SIZE), 3)
+
+    def evaluate(slot, action):
+        next_grid, valid, reward = step(grid, tiles[slot], action)
+        return reward + empty_lines_score(next_grid), valid
+
+    scores, valid_moves = jax.vmap(evaluate)(tile_slots, actions)
+    valid_moves = valid_moves & available_tiles[tile_slots]
+    any_valid = jnp.any(valid_moves)
+    best_index = jnp.argmax(jnp.where(valid_moves, scores, -jnp.inf))
+    return tile_slots[best_index], actions[best_index], any_valid
+
 
 def greedy_with_order(grid, tiles, key, score_fn):
 
