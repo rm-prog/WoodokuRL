@@ -50,7 +50,12 @@ class FlattenObservationWrapper(GymnaxWrapper):
         action: Union[int, float],
         params: Optional[environment.EnvParams] = None,
     ) -> Tuple[chex.Array, environment.EnvState, float, bool, dict]:
-        obs, state, reward, done, info = self._env.step(key, state, action, params)
+        step_result = self._env.step(key, state, action, params)
+        if len(step_result) == 6:
+            obs, state, reward, terminated, truncated, info = step_result
+            done = terminated | truncated
+        else:
+            obs, state, reward, done, info = step_result
         obs = jnp.reshape(obs, (-1,))
         return obs, state, reward, done, info
 
@@ -85,9 +90,12 @@ class LogWrapper(GymnaxWrapper):
         action: Union[int, float],
         params: Optional[environment.EnvParams] = None,
     ) -> Tuple[chex.Array, environment.EnvState, float, bool, dict]:
-        obs, env_state, reward, done, info = self._env.step(
-            key, state.env_state, action, params
-        )
+        step_result = self._env.step(key, state.env_state, action, params)
+        if len(step_result) == 6:
+            obs, env_state, reward, terminated, truncated, info = step_result
+            done = terminated | truncated
+        else:
+            obs, env_state, reward, done, info = step_result
         new_episode_return = state.episode_returns + reward
         new_episode_length = state.episode_lengths + 1
         state = LogEnvState(
