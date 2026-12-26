@@ -6,14 +6,15 @@ from flax import serialization
 from jax import lax
 
 from src.env.actions import step
+from src.env.tiles import TILES
 from src.ppo.ppo import ActorCritic
-from src.ppo.woodoku_env import NUM_ACTIONS, legal_action_mask
+from src.ppo.woodoku_env import NUM_ACTIONS, OBSERVATION_SIZE, legal_action_mask
 from src.sim.simulation import simulate_games
 
 
 def load_params(checkpoint_dir, rng=jax.random.key(0)):
     network = ActorCritic(NUM_ACTIONS)
-    variables = network.init(rng, jnp.zeros((330,)))
+    variables = network.init(rng, jnp.zeros((OBSERVATION_SIZE,)))
     model_params = variables["params"]
     for branch in ("actor", "critic"):
         template = {
@@ -40,10 +41,16 @@ def make_ppo_policy(checkpoint_dir):
             current_grid, available, slots, positions = carry
 
             mask = legal_action_mask(current_grid, tiles, available)
+            tile_matrices = TILES[tiles]
+            tile_matrices = jnp.where(
+                available[:, None, None],
+                tile_matrices,
+                jnp.zeros_like(tile_matrices),
+            )
             obs = jnp.concatenate(
                 (
                     current_grid.reshape(-1).astype(jnp.float32),
-                    tiles.astype(jnp.float32),
+                    tile_matrices.reshape(-1).astype(jnp.float32),
                     available.astype(jnp.float32),
                     mask.astype(jnp.float32),
                 )

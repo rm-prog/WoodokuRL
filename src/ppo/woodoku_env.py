@@ -13,7 +13,12 @@ from src.sim.simulation import generate_tiles
 NUM_TILE_SLOTS = NUM_TILES
 POSITIONS_PER_TILE = GRID_SIZE * GRID_SIZE
 NUM_ACTIONS = NUM_TILE_SLOTS * POSITIONS_PER_TILE
-OBSERVATION_SIZE = POSITIONS_PER_TILE + NUM_TILE_SLOTS * 2 + NUM_ACTIONS
+OBSERVATION_SIZE = (
+    POSITIONS_PER_TILE
+    + NUM_TILE_SLOTS * POSITIONS_PER_TILE
+    + NUM_TILE_SLOTS
+    + NUM_ACTIONS
+)
 ILLEGAL_ACTION_REWARD = -1.0
 
 
@@ -139,10 +144,16 @@ class Woodoku(environment.Environment[EnvState, EnvParams]):
     ) -> jax.Array:
         del params, key
         legal = legal_action_mask(state.grid, state.tiles, state.available_tiles)
+        tile_matrices = TILES[state.tiles]
+        tile_matrices = jnp.where(
+            state.available_tiles[:, None, None],
+            tile_matrices,
+            jnp.zeros_like(tile_matrices),
+        )
         return jnp.concatenate(
             (
                 state.grid.reshape(-1).astype(jnp.float32),
-                state.tiles.astype(jnp.float32),
+                tile_matrices.reshape(-1).astype(jnp.float32),
                 state.available_tiles.astype(jnp.float32),
                 legal.astype(jnp.float32),
             )
