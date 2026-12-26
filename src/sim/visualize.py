@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from src.env.actions import has_valid_placements, step
+from src.env.actions import has_valid_placements, step as apply_step
 from src.env.tiles import TILES
 from src.greedy.greedy_agent import greedy_with_order
 from src.greedy.score_func import empty_lines_score, zero_score
@@ -107,7 +107,7 @@ def any_tile_playable(grid, tile_ids):
     )
 
 
-def visualize(policy_name, checkpoint_dir, seed, rounds, delay, step,
+def visualize(policy_name, checkpoint_dir, seed, rounds, delay, wait_for_step,
               save_dir, no_display):
     if save_dir is not None or no_display:
         import matplotlib
@@ -136,7 +136,7 @@ def visualize(policy_name, checkpoint_dir, seed, rounds, delay, step,
         save_frame(save_dir, frame, fig)
         frame += 1
         if not no_display:
-            wait_or_pause(argparse.Namespace(step=step, delay=delay), fig)
+            wait_or_pause(argparse.Namespace(step=wait_for_step, delay=delay), fig)
 
         slot_order, actions = policy_move(
             policy, grid, jnp.asarray(tile_ids), decision_key
@@ -160,9 +160,9 @@ def visualize(policy_name, checkpoint_dir, seed, rounds, delay, step,
             save_frame(save_dir, frame, fig)
             frame += 1
             if not no_display:
-                wait_or_pause(argparse.Namespace(step=step, delay=delay), fig)
+                wait_or_pause(argparse.Namespace(step=wait_for_step, delay=delay), fig)
 
-            next_grid, valid, reward = step(grid, tile_id, int(action))
+            next_grid, valid, reward = apply_step(grid, tile_id, int(action))
             if not bool(valid):
                 draw_frame(fig, grid, tile_ids, active_slot=int(slot), used_slots=used_slots,
                            message=f"Illegal action for tile {tile_id}")
@@ -179,7 +179,7 @@ def visualize(policy_name, checkpoint_dir, seed, rounds, delay, step,
             save_frame(save_dir, frame, fig)
             frame += 1
             if not no_display:
-                wait_or_pause(argparse.Namespace(step=step, delay=delay), fig)
+                wait_or_pause(argparse.Namespace(step=wait_for_step, delay=delay), fig)
 
     draw_frame(fig, grid, tile_ids, used_slots=used_slots,
                message=f"Finished: score {score}")
