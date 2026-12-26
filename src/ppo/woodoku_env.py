@@ -27,7 +27,7 @@ class EnvState(environment.EnvState):
 
 @struct.dataclass
 class EnvParams(environment.EnvParams):
-    pass
+    max_steps_in_episode: int = 10_000
 
 
 @jax.jit
