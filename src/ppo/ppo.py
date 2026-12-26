@@ -43,6 +43,18 @@ class ActorCritic(nn.Module):
             bias_init=constant(0.0),
             name="actor_logits",
         )(actor_mean)
+        legal_actions = x[..., -self.action_dim:] > 0.5
+        has_legal_action = jnp.any(legal_actions, axis=-1, keepdims=True)
+        legal_actions = jnp.where(
+            has_legal_action,
+            legal_actions,
+            jnp.ones_like(legal_actions),
+        )
+        actor_logits = jnp.where(
+            legal_actions,
+            actor_logits,
+            jnp.finfo(actor_logits.dtype).min,
+        )
         pi = distrax.Categorical(logits=actor_logits)
 
         critic = nn.Dense(

@@ -69,15 +69,17 @@ def test_illegal_action_penalizes_and_starts_a_new_episode():
     assert float(next_state.score) == 0
 
 
-def test_actor_critic_can_sample_illegal_actions_for_penalty_learning():
+def test_actor_critic_masks_illegal_actions():
     env = Woodoku()
     obs, _ = env.reset(jax.random.key(6), env.default_params)
     network = ActorCritic(NUM_ACTIONS)
     params = network.init(jax.random.key(7), obs)
     policy, _ = network.apply(params, obs)
+    legal = obs[-NUM_ACTIONS:] > 0.5
 
     assert jnp.isclose(jnp.sum(policy.probs), 1.0)
-    assert bool(jnp.any(policy.probs[obs[-NUM_ACTIONS:] <= 0.5] > 0.0))
+    assert bool(jnp.all(policy.probs[~legal] == 0.0))
+    assert bool(jnp.any(policy.probs[legal] > 0.0))
 
 
 def test_actor_and_critic_parameters_save_and_restore(tmp_path):
