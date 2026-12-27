@@ -3,6 +3,7 @@ import jax.numpy as jnp
 import flax.linen as nn
 import numpy as np
 import optax
+import argparse
 from flax import serialization
 from flax.linen.initializers import constant, orthogonal
 from pathlib import Path
@@ -97,6 +98,18 @@ def make_train(config):
         rng, init_rng = jax.random.split(rng)
         init_x = jnp.zeros(env.observation_space(env_params).shape)
         network_params = network.init(init_rng, init_x)
+        pretrained_actor = config.get("PRETRAINED_ACTOR")
+        if pretrained_actor:
+            actor_template = {
+                name: value
+                for name, value in network_params["params"].items()
+                if name.startswith("actor_")
+            }
+            actor_params = serialization.from_bytes(
+                actor_template,
+                Path(pretrained_actor).read_bytes(),
+            )
+            network_params["params"].update(actor_params)
         if config["ANNEAL_LR"]:
             tx = optax.chain(
                 optax.clip_by_global_norm(config["MAX_GRAD_NORM"]),
@@ -241,6 +254,9 @@ def make_train(config):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pretrained-actor", type=Path)
+    args = parser.parse_args()
     config = {
         "NUM_ENVS": 4,
         "NUM_STEPS": 128,
@@ -251,6 +267,7 @@ if __name__ == "__main__":
         "MAX_GRAD_NORM": 0.5,
         "ACTIVATION": "tanh",
         "ANNEAL_LR": True,
+        "PRETRAINED_ACTOR": args.pretrained_actor,
     }
     hyperparams = {
         "LR": jnp.array(2.5e-4),
