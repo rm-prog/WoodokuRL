@@ -67,7 +67,16 @@ def generate_observations(
                 break
             action = int(rng.choice(legal_actions))
             key, step_key = jax.random.split(key)
-            obs, state, _, done, _ = env.step(step_key, state, action, params)
+            step_result = env.step(step_key, state, action, params)
+            if len(step_result) == 6:
+                obs, state, _, terminated, truncated, _ = step_result
+                done = terminated | truncated
+            elif len(step_result) == 5:
+                obs, state, _, done, _ = step_result
+            else:
+                raise ValueError(
+                    f"Unexpected env.step() result length: {len(step_result)}"
+                )
             if bool(done):
                 break
 
