@@ -19,66 +19,36 @@ class ActorCritic(nn.Module):
 
     @nn.compact
     def __call__(self, x):
-        if self.activation == "relu":
-            activation = nn.relu
-        else:
-            activation = nn.tanh
-        actor_mean = nn.Dense(
-            64,
-            kernel_init=orthogonal(np.sqrt(2)),
-            bias_init=constant(0.0),
-            name="actor_hidden_0",
-        )(x)
-        actor_mean = activation(actor_mean)
-        actor_mean = nn.Dense(
-            64,
-            kernel_init=orthogonal(np.sqrt(2)),
-            bias_init=constant(0.0),
-            name="actor_hidden_1",
-        )(actor_mean)
-        actor_mean = activation(actor_mean)
+        activation = nn.relu if self.activation == "relu" else nn.tanh
+        actor = nn.Dense(64, kernel_init=orthogonal(np.sqrt(2)),
+                         bias_init=constant(0.0), name="actor_hidden_0")(x)
+        actor = activation(actor)
+        actor = nn.Dense(64, kernel_init=orthogonal(np.sqrt(2)),
+                         bias_init=constant(0.0), name="actor_hidden_1")(actor)
+        actor = activation(actor)
         actor_logits = nn.Dense(
-            self.action_dim,
-            kernel_init=orthogonal(0.01),
-            bias_init=constant(0.0),
-            name="actor_logits",
-        )(actor_mean)
+            self.action_dim, kernel_init=orthogonal(0.01),
+            bias_init=constant(0.0), name="actor_logits")(actor)
         pi = distrax.Categorical(logits=actor_logits)
 
-        critic = nn.Dense(
-            64,
-            kernel_init=orthogonal(np.sqrt(2)),
-            bias_init=constant(0.0),
-            name="critic_hidden_0",
-        )(x)
+        critic = nn.Dense(64, kernel_init=orthogonal(np.sqrt(2)),
+                          bias_init=constant(0.0), name="critic_hidden_0")(x)
         critic = activation(critic)
-        critic = nn.Dense(
-            64,
-            kernel_init=orthogonal(np.sqrt(2)),
-            bias_init=constant(0.0),
-            name="critic_hidden_1",
-        )(critic)
+        critic = nn.Dense(64, kernel_init=orthogonal(np.sqrt(2)),
+                          bias_init=constant(0.0), name="critic_hidden_1")(critic)
         critic = activation(critic)
-        critic = nn.Dense(
-            1,
-            kernel_init=orthogonal(1.0),
-            bias_init=constant(0.0),
-            name="critic_value",
-        )(critic)
-
+        critic = nn.Dense(1, kernel_init=orthogonal(1.0),
+                          bias_init=constant(0.0), name="critic_value")(critic)
         return pi, jnp.squeeze(critic, axis=-1)
 
 
 def save_actor_critic(params, output_dir: str | Path) -> None:
-    """Save actor and critic parameter trees as separate Flax msgpack files."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     model_params = params["params"]
-
     for name in ("actor", "critic"):
         branch_params = {
-            key: value
-            for key, value in model_params.items()
+            key: value for key, value in model_params.items()
             if key.startswith(f"{name}_")
         }
         if not branch_params:
@@ -105,26 +75,28 @@ def make_train(config):
     config["MINIBATCH_SIZE"] = (
         config["NUM_ENVS"] * config["NUM_STEPS"] // config["NUM_MINIBATCHES"]
     )
-    env = Woodoku()
+    env = LogWrapper(Woodoku())
     env_params = env.default_params
-    env = LogWrapper(env)
 
-    def linear_schedule(count):
-        frac = (
-            1.0
-            - (count // (config["NUM_MINIBATCHES"] * config["UPDATE_EPOCHS"]))
-            / config["NUM_UPDATES"]
-        )
-        return config["LR"] * frac
+    def train(hyperparams, rng):
+        lr = hyperparams["LR"]
+        ent_coef = hyperparams["ENT_COEF"]
+        clip_eps = hyperparams["CLIP_EPS"]
+        gae_lambda = hyperparams["GAE_LAMBDA"]
+        vf_coef = hyperparams["VF_COEF"]
 
-    def train(rng):
-        # INIT NETWORK
+        def linear_schedule(count):
+            frac = 1.0 - (
+                count // (config["NUM_MINIBATCHES"] * config["UPDATE_EPOCHS"])
+            ) / config["NUM_UPDATES"]
+            return lr * frac
+
         network = ActorCritic(
             env.action_space(env_params).n, activation=config["ACTIVATION"]
         )
-        rng, _rng = jax.random.split(rng)
+        rng, init_rng = jax.random.split(rng)
         init_x = jnp.zeros(env.observation_space(env_params).shape)
-        network_params = network.init(_rng, init_x)
+        network_params = network.init(init_rng, init_x)
         if config["ANNEAL_LR"]:
             tx = optax.chain(
                 optax.clip_by_global_norm(config["MAX_GRAD_NORM"]),
@@ -133,63 +105,53 @@ def make_train(config):
         else:
             tx = optax.chain(
                 optax.clip_by_global_norm(config["MAX_GRAD_NORM"]),
-                optax.adam(config["LR"], eps=1e-5),
+                optax.adam(lr, eps=1e-5),
             )
         train_state = TrainState.create(
-            apply_fn=network.apply,
-            params=network_params,
-            tx=tx,
+            apply_fn=network.apply, params=network_params, tx=tx
         )
 
-        # INIT ENV
-        rng, _rng = jax.random.split(rng)
-        reset_rng = jax.random.split(_rng, config["NUM_ENVS"])
-        obsv, env_state = jax.vmap(env.reset, in_axes=(0, None))(reset_rng, env_params)
+        rng, reset_rng = jax.random.split(rng)
+        reset_rng = jax.random.split(reset_rng, config["NUM_ENVS"])
+        obsv, env_state = jax.vmap(env.reset, in_axes=(0, None))(
+            reset_rng, env_params
+        )
 
-        # TRAIN LOOP
         def _update_step(runner_state, unused):
-            # COLLECT TRAJECTORIES
             def _env_step(runner_state, unused):
                 train_state, env_state, last_obs, rng = runner_state
-
-                # SELECT ACTION
-                rng, _rng = jax.random.split(rng)
+                rng, action_rng = jax.random.split(rng)
                 pi, value = network.apply(train_state.params, last_obs)
-                action = pi.sample(seed=_rng)
+                action = pi.sample(seed=action_rng)
                 log_prob = pi.log_prob(action)
-
-                # STEP ENV
-                rng, _rng = jax.random.split(rng)
-                rng_step = jax.random.split(_rng, config["NUM_ENVS"])
+                rng, step_rng = jax.random.split(rng)
+                step_rng = jax.random.split(step_rng, config["NUM_ENVS"])
                 obsv, env_state, reward, done, info = jax.vmap(
                     env.step, in_axes=(0, 0, 0, None)
-                )(rng_step, env_state, action, env_params)
+                )(step_rng, env_state, action, env_params)
                 transition = Transition(
                     done, action, value, reward, log_prob, last_obs, info
                 )
-                runner_state = (train_state, env_state, obsv, rng)
-                return runner_state, transition
+                return (train_state, env_state, obsv, rng), transition
 
             runner_state, traj_batch = jax.lax.scan(
                 _env_step, runner_state, None, config["NUM_STEPS"]
             )
-
-            # CALCULATE ADVANTAGE
             train_state, env_state, last_obs, rng = runner_state
             _, last_val = network.apply(train_state.params, last_obs)
 
             def _calculate_gae(traj_batch, last_val):
-                def _get_advantages(gae_and_next_value, transition):
-                    gae, next_value = gae_and_next_value
+                def _get_advantages(carry, transition):
+                    gae, next_value = carry
                     done, value, reward = (
-                        transition.done,
-                        transition.value,
-                        transition.reward,
+                        transition.done, transition.value, transition.reward
                     )
-                    delta = reward + config["GAMMA"] * next_value * (1 - done) - value
+                    delta = (
+                        reward + config["GAMMA"] * next_value * (1 - done) - value
+                    )
                     gae = (
                         delta
-                        + config["GAMMA"] * config["GAE_LAMBDA"] * (1 - done) * gae
+                        + config["GAMMA"] * gae_lambda * (1 - done) * gae
                     )
                     return (gae, value), gae
 
@@ -204,46 +166,31 @@ def make_train(config):
 
             advantages, targets = _calculate_gae(traj_batch, last_val)
 
-            # UPDATE NETWORK
             def _update_epoch(update_state, unused):
                 def _update_minbatch(train_state, batch_info):
                     traj_batch, advantages, targets = batch_info
 
                     def _loss_fn(params, traj_batch, gae, targets):
-                        # RERUN NETWORK
                         pi, value = network.apply(params, traj_batch.obs)
                         log_prob = pi.log_prob(traj_batch.action)
-
-                        # CALCULATE VALUE LOSS
                         value_pred_clipped = traj_batch.value + (
                             value - traj_batch.value
-                        ).clip(-config["CLIP_EPS"], config["CLIP_EPS"])
+                        ).clip(-clip_eps, clip_eps)
                         value_losses = jnp.square(value - targets)
                         value_losses_clipped = jnp.square(value_pred_clipped - targets)
-                        value_loss = (
-                            0.5 * jnp.maximum(value_losses, value_losses_clipped).mean()
-                        )
-
-                        # CALCULATE ACTOR LOSS
+                        value_loss = 0.5 * jnp.maximum(
+                            value_losses, value_losses_clipped
+                        ).mean()
                         ratio = jnp.exp(log_prob - traj_batch.log_prob)
                         gae = (gae - gae.mean()) / (gae.std() + 1e-8)
                         loss_actor1 = ratio * gae
-                        loss_actor2 = (
-                            jnp.clip(
-                                ratio,
-                                1.0 - config["CLIP_EPS"],
-                                1.0 + config["CLIP_EPS"],
-                            )
-                            * gae
-                        )
-                        loss_actor = -jnp.minimum(loss_actor1, loss_actor2)
-                        loss_actor = loss_actor.mean()
+                        loss_actor2 = jnp.clip(
+                            ratio, 1.0 - clip_eps, 1.0 + clip_eps
+                        ) * gae
+                        loss_actor = -jnp.minimum(loss_actor1, loss_actor2).mean()
                         entropy = pi.entropy().mean()
-
                         total_loss = (
-                            loss_actor
-                            + config["VF_COEF"] * value_loss
-                            - config["ENT_COEF"] * entropy
+                            loss_actor + vf_coef * value_loss - ent_coef * entropy
                         )
                         return total_loss, (value_loss, loss_actor, entropy)
 
@@ -251,59 +198,40 @@ def make_train(config):
                     total_loss, grads = grad_fn(
                         train_state.params, traj_batch, advantages, targets
                     )
-                    train_state = train_state.apply_gradients(grads=grads)
-                    return train_state, total_loss
+                    return train_state.apply_gradients(grads=grads), total_loss
 
                 train_state, traj_batch, advantages, targets, rng = update_state
-                rng, _rng = jax.random.split(rng)
-                # Batching and Shuffling
+                rng, shuffle_rng = jax.random.split(rng)
                 batch_size = config["MINIBATCH_SIZE"] * config["NUM_MINIBATCHES"]
-                assert (
-                    batch_size == config["NUM_STEPS"] * config["NUM_ENVS"]
-                ), "batch size must be equal to number of steps * number of envs"
-                permutation = jax.random.permutation(_rng, batch_size)
-                batch = (traj_batch, advantages, targets)
+                permutation = jax.random.permutation(shuffle_rng, batch_size)
                 batch = jax.tree_util.tree_map(
-                    lambda x: x.reshape((batch_size,) + x.shape[2:]), batch
+                    lambda x: x.reshape((batch_size,) + x.shape[2:]),
+                    (traj_batch, advantages, targets),
                 )
-                shuffled_batch = jax.tree_util.tree_map(
+                shuffled = jax.tree_util.tree_map(
                     lambda x: jnp.take(x, permutation, axis=0), batch
                 )
-                # Mini-batch Updates
                 minibatches = jax.tree_util.tree_map(
                     lambda x: jnp.reshape(
                         x, [config["NUM_MINIBATCHES"], -1] + list(x.shape[1:])
                     ),
-                    shuffled_batch,
+                    shuffled,
                 )
                 train_state, total_loss = jax.lax.scan(
                     _update_minbatch, train_state, minibatches
                 )
-                update_state = (train_state, traj_batch, advantages, targets, rng)
-                return update_state, total_loss
-            # Updating Training State and Metrics:
+                return (train_state, traj_batch, advantages, targets, rng), total_loss
+
             update_state = (train_state, traj_batch, advantages, targets, rng)
             update_state, loss_info = jax.lax.scan(
                 _update_epoch, update_state, None, config["UPDATE_EPOCHS"]
             )
             train_state = update_state[0]
-            metric = traj_batch.info
             rng = update_state[-1]
-            
-            # Debugging mode
-            if config.get("DEBUG"):
-                def callback(info):
-                    return_values = info["returned_episode_returns"][info["returned_episode"]]
-                    timesteps = info["timestep"][info["returned_episode"]] * config["NUM_ENVS"]
-                    for t in range(len(timesteps)):
-                        print(f"global step={timesteps[t]}, episodic return={return_values[t]}")
-                jax.debug.callback(callback, metric)
+            return (train_state, env_state, last_obs, rng), traj_batch.info
 
-            runner_state = (train_state, env_state, last_obs, rng)
-            return runner_state, metric
-
-        rng, _rng = jax.random.split(rng)
-        runner_state = (train_state, env_state, obsv, _rng)
+        rng, scan_rng = jax.random.split(rng)
+        runner_state = (train_state, env_state, obsv, scan_rng)
         runner_state, metric = jax.lax.scan(
             _update_step, runner_state, None, config["NUM_UPDATES"]
         )
@@ -314,25 +242,24 @@ def make_train(config):
 
 if __name__ == "__main__":
     config = {
-        "LR": 2.5e-4,
         "NUM_ENVS": 4,
         "NUM_STEPS": 128,
         "TOTAL_TIMESTEPS": 500_000,
         "UPDATE_EPOCHS": 4,
         "NUM_MINIBATCHES": 4,
         "GAMMA": 0.99,
-        "GAE_LAMBDA": 0.95,
-        "CLIP_EPS": 0.2,
-        "ENT_COEF": 0.01,
-        "VF_COEF": 0.5,
         "MAX_GRAD_NORM": 0.5,
         "ACTIVATION": "tanh",
         "ANNEAL_LR": True,
-        "DEBUG": True,
     }
-    rng = jax.random.PRNGKey(30)
-    train_jit = jax.jit(make_train(config))
-    out = train_jit(rng)
+    hyperparams = {
+        "LR": jnp.array(2.5e-4),
+        "ENT_COEF": jnp.array(0.01),
+        "CLIP_EPS": jnp.array(0.2),
+        "GAE_LAMBDA": jnp.array(0.95),
+        "VF_COEF": jnp.array(0.5),
+    }
+    out = jax.jit(make_train(config))(hyperparams, jax.random.PRNGKey(30))
     train_state = out["runner_state"][0]
     jax.block_until_ready(train_state.params)
     checkpoint_dir = Path(__file__).resolve().parents[2] / "checkpoints" / "woodoku_ppo"
