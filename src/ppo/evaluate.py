@@ -19,14 +19,9 @@ def load_actor_critic(checkpoint_dir, action_dim, obs_shape, rng=jax.random.key(
             for name, value in model_params.items()
             if name.startswith(f"{branch}_")
         }
-        checkpoint_path = checkpoint_dir / f"{branch}.msgpack"
-        if not checkpoint_path.exists():
-            if branch == "critic":
-                continue
-            raise FileNotFoundError(checkpoint_path)
         restored = serialization.from_bytes(
             template,
-            checkpoint_path.read_bytes(),
+            (checkpoint_dir / f"{branch}.msgpack").read_bytes(),
         )
         model_params.update(restored)
 
