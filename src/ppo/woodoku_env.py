@@ -7,7 +7,7 @@ from gymnax.environments import environment, spaces
 
 from src.config import GRID_SIZE, NUM_TILES
 from src.env.actions import step as apply_placement
-from src.env.tiles import SHIFTED_TILES, SHIFTED_TILES_VALID, TILES
+from src.env.tiles import SHIFTED_TILES, SHIFTED_TILES_VALID, TILES, TILE_SIZES
 from src.sim.simulation import generate_tiles
 
 NUM_TILE_SLOTS = NUM_TILES
@@ -20,6 +20,12 @@ OBSERVATION_SIZE = (
     + NUM_ACTIONS
 )
 ILLEGAL_ACTION_REWARD = -1.0
+
+
+@jax.jit
+def ppo_clear_reward(step_reward: jax.Array, tile_id: jax.Array) -> jax.Array:
+    """Convert the shared step reward to a PPO clear-only reward."""
+    return step_reward - TILE_SIZES[tile_id]
 
 
 @struct.dataclass
@@ -81,6 +87,7 @@ class Woodoku(environment.Environment[EnvState, EnvParams]):
         def place(_):
             tile_id = state.tiles[tile_slot]
             grid, _, reward = apply_placement(state.grid, tile_id, position)
+            reward = ppo_clear_reward(reward, tile_id)
             available = state.available_tiles.at[tile_slot].set(False)
 
             def draw_hand(_):

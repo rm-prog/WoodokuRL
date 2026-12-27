@@ -2,13 +2,29 @@ import jax
 import jax.numpy as jnp
 from flax import serialization
 
+from src.env.actions import step
 from src.ppo.woodoku_env import (
     NUM_ACTIONS,
     OBSERVATION_SIZE,
     Woodoku,
     legal_action_mask,
+    ppo_clear_reward,
 )
 from src.ppo.ppo import ActorCritic, save_actor_critic
+
+
+def test_ppo_reward_subtracts_tile_size():
+    empty_grid = jnp.zeros((9, 9), dtype=jnp.int32)
+    _, valid, reward = step(empty_grid, 0, 80)
+
+    assert bool(valid)
+    assert int(ppo_clear_reward(reward, 0)) == 0
+
+    almost_full_row = empty_grid.at[0, :8].set(1)
+    _, valid, reward = step(almost_full_row, 0, 8)
+
+    assert bool(valid)
+    assert int(ppo_clear_reward(reward, 0)) == 9
 
 
 def test_reset_exposes_legal_actions_and_step_places_a_tile():
@@ -28,7 +44,7 @@ def test_reset_exposes_legal_actions_and_step_places_a_tile():
 
     assert next_obs.shape == obs.shape
     assert int(jnp.sum(next_state.available_tiles)) == 2
-    assert float(reward) > 0
+    assert float(reward) >= 0
     assert not bool(done)
 
 
@@ -46,7 +62,7 @@ def test_hand_refills_after_all_three_tiles_are_placed():
             action,
             env.default_params,
         )
-        assert float(reward) > 0
+        assert float(reward) >= 0
 
     assert bool(jnp.all(state.available_tiles))
     assert int(state.time) == 3

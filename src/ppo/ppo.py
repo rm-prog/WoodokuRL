@@ -20,10 +20,10 @@ class ActorCritic(nn.Module):
     @nn.compact
     def __call__(self, x):
         activation = nn.relu if self.activation == "relu" else nn.tanh
-        actor = nn.Dense(64, kernel_init=orthogonal(np.sqrt(2)),
+        actor = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
                          bias_init=constant(0.0), name="actor_hidden_0")(x)
         actor = activation(actor)
-        actor = nn.Dense(64, kernel_init=orthogonal(np.sqrt(2)),
+        actor = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
                          bias_init=constant(0.0), name="actor_hidden_1")(actor)
         actor = activation(actor)
         actor_logits = nn.Dense(
@@ -43,10 +43,10 @@ class ActorCritic(nn.Module):
         )
         pi = distrax.Categorical(logits=actor_logits)
 
-        critic = nn.Dense(64, kernel_init=orthogonal(np.sqrt(2)),
+        critic = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
                           bias_init=constant(0.0), name="critic_hidden_0")(x)
         critic = activation(critic)
-        critic = nn.Dense(64, kernel_init=orthogonal(np.sqrt(2)),
+        critic = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
                           bias_init=constant(0.0), name="critic_hidden_1")(critic)
         critic = activation(critic)
         critic = nn.Dense(1, kernel_init=orthogonal(1.0),
