@@ -27,8 +27,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--timesteps", type=int, default=100_000)
     parser.add_argument("--seeds", type=int, default=4)
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=4,
+        help="Number of hyperparameter combinations evaluated in parallel",
+    )
     parser.add_argument("--output", type=Path, default=Path("hyperparameter_search.csv"))
     args = parser.parse_args()
+    if args.chunk_size < 1:
+        parser.error("--chunk-size must be at least 1")
 
     search_values = {
         "LR": [1e-4, 2.5e-4],
@@ -65,11 +73,19 @@ def main():
         )
     )
     start = time.time()
-    outputs = jax.block_until_ready(vectorized(hyperparams, rngs))
+    scores = []
+    for chunk_start in range(0, len(combinations), args.chunk_size):
+        chunk_end = min(chunk_start + args.chunk_size, len(combinations))
+        chunk_hyperparams = {
+            name: values[chunk_start:chunk_end]
+            for name, values in hyperparams.items()
+        }
+        outputs = jax.block_until_ready(vectorized(chunk_hyperparams, rngs))
+        scores.extend(
+            np.asarray(episode_score(outputs["metrics"]).mean(axis=-1)).tolist()
+        )
     elapsed = time.time() - start
 
-    scores = episode_score(outputs["metrics"]).mean(axis=-1)
-    scores = np.asarray(scores)
     rows = []
     for combination, score in zip(combinations, scores):
         rows.append(
