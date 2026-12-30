@@ -9,7 +9,7 @@ from src.ppo.woodoku_env import (
     Woodoku,
     legal_action_mask,
 )
-from src.ppo.ppo import ActorCritic, save_actor_critic
+from src.ppo.ppo import ActorCritic, mask_policy, save_actor_critic
 
 
 def test_ppo_reward_rewards_preserving_empty_units():
@@ -38,7 +38,6 @@ def test_reset_exposes_legal_actions_and_step_places_a_tile():
     assert obs.shape == (OBSERVATION_SIZE,)
     assert legal.shape == (NUM_ACTIONS,)
     assert bool(jnp.any(legal))
-    assert jnp.array_equal(obs[-NUM_ACTIONS:] > 0.5, legal)
 
     action = jnp.argmax(legal).astype(jnp.int32)
     next_obs, next_state, reward, done, _ = env.step(
@@ -88,15 +87,17 @@ def test_illegal_action_penalizes_and_starts_a_new_episode():
     assert float(next_state.score) == 0
 
 
-def test_actor_critic_masks_illegal_actions():
+def test_actor_critic_masks_illegal_actions_externally():
     env = Woodoku()
     obs, _ = env.reset(jax.random.key(6), env.default_params)
     network = ActorCritic(NUM_ACTIONS)
     params = network.init(jax.random.key(7), obs)
-    policy, _ = network.apply(params, obs)
+    raw_policy, _ = network.apply(params, obs)
+    legal = jnp.zeros((NUM_ACTIONS,), dtype=jnp.bool_).at[:10].set(True)
+    policy = mask_policy(raw_policy, legal)
 
     assert jnp.isclose(jnp.sum(policy.probs), 1.0)
-    assert bool(jnp.all(policy.probs[obs[-NUM_ACTIONS:] <= 0.5] == 0.0))
+    assert bool(jnp.all(policy.probs[~legal] == 0.0))
 
 
 def test_actor_and_critic_parameters_save_and_restore(tmp_path):

@@ -10,7 +10,7 @@ from typing import NamedTuple
 from flax.training.train_state import TrainState
 import distrax
 from src.ppo.wrappers import LogWrapper
-from src.ppo.woodoku_env import Woodoku
+from src.ppo.woodoku_env import Woodoku, legal_action_mask
 
 
 class ActorCritic(nn.Module):
@@ -29,18 +29,6 @@ class ActorCritic(nn.Module):
         actor_logits = nn.Dense(
             self.action_dim, kernel_init=orthogonal(0.01),
             bias_init=constant(0.0), name="actor_logits")(actor)
-        legal_actions = x[..., -self.action_dim:] > 0.5
-        has_legal_action = jnp.any(legal_actions, axis=-1, keepdims=True)
-        legal_actions = jnp.where(
-            has_legal_action,
-            legal_actions,
-            jnp.ones_like(legal_actions),
-        )
-        actor_logits = jnp.where(
-            legal_actions,
-            actor_logits,
-            jnp.finfo(actor_logits.dtype).min,
-        )
         pi = distrax.Categorical(logits=actor_logits)
 
         critic = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
@@ -52,6 +40,21 @@ class ActorCritic(nn.Module):
         critic = nn.Dense(1, kernel_init=orthogonal(1.0),
                           bias_init=constant(0.0), name="critic_value")(critic)
         return pi, jnp.squeeze(critic, axis=-1)
+
+
+def mask_policy(policy: distrax.Categorical, legal_actions: jnp.ndarray):
+    has_legal_action = jnp.any(legal_actions, axis=-1, keepdims=True)
+    legal_actions = jnp.where(
+        has_legal_action,
+        legal_actions,
+        jnp.ones_like(legal_actions),
+    )
+    logits = jnp.where(
+        legal_actions,
+        policy.logits,
+        jnp.finfo(policy.logits.dtype).min,
+    )
+    return distrax.Categorical(logits=logits)
 
 
 def save_actor_critic(params, output_dir: str | Path) -> None:
@@ -77,6 +80,7 @@ class Transition(NamedTuple):
     reward: jnp.ndarray
     log_prob: jnp.ndarray
     obs: jnp.ndarray
+    legal_actions: jnp.ndarray
     info: jnp.ndarray
 
 
@@ -133,7 +137,13 @@ def make_train(config):
             def _env_step(runner_state, unused):
                 train_state, env_state, last_obs, rng = runner_state
                 rng, action_rng = jax.random.split(rng)
-                pi, value = network.apply(train_state.params, last_obs)
+                raw_pi, value = network.apply(train_state.params, last_obs)
+                legal_actions = legal_action_mask(
+                    env_state.env_state.grid,
+                    env_state.env_state.tiles,
+                    env_state.env_state.available_tiles,
+                )
+                pi = mask_policy(raw_pi, legal_actions)
                 action = pi.sample(seed=action_rng)
                 log_prob = pi.log_prob(action)
                 rng, step_rng = jax.random.split(rng)
@@ -142,7 +152,14 @@ def make_train(config):
                     env.step, in_axes=(0, 0, 0, None)
                 )(step_rng, env_state, action, env_params)
                 transition = Transition(
-                    done, action, value, reward, log_prob, last_obs, info
+                    done,
+                    action,
+                    value,
+                    reward,
+                    log_prob,
+                    last_obs,
+                    legal_actions,
+                    info,
                 )
                 return (train_state, env_state, obsv, rng), transition
 
@@ -183,7 +200,8 @@ def make_train(config):
                     traj_batch, advantages, targets = batch_info
 
                     def _loss_fn(params, traj_batch, gae, targets):
-                        pi, value = network.apply(params, traj_batch.obs)
+                        raw_pi, value = network.apply(params, traj_batch.obs)
+                        pi = mask_policy(raw_pi, traj_batch.legal_actions)
                         log_prob = pi.log_prob(traj_batch.action)
                         value_pred_clipped = traj_batch.value + (
                             value - traj_batch.value

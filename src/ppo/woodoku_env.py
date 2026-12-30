@@ -17,7 +17,6 @@ OBSERVATION_SIZE = (
     POSITIONS_PER_TILE
     + NUM_TILE_SLOTS * POSITIONS_PER_TILE
     + NUM_TILE_SLOTS
-    + NUM_ACTIONS
 )
 ILLEGAL_ACTION_REWARD = -1.0
 
@@ -155,7 +154,6 @@ class Woodoku(environment.Environment[EnvState, EnvParams]):
                 state.grid.reshape(-1).astype(jnp.float32),
                 tile_matrices.reshape(-1).astype(jnp.float32),
                 state.available_tiles.astype(jnp.float32),
-                legal.astype(jnp.float32),
             )
         )
 

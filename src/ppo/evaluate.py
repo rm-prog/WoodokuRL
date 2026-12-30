@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 from flax import serialization
 
-from src.ppo.ppo import ActorCritic
+from src.ppo.ppo import ActorCritic, mask_policy
 from src.ppo.woodoku_env import Woodoku, legal_action_mask
 
 
@@ -56,16 +56,19 @@ def evaluate(checkpoint_dir, episodes=10, seed=0, greedy=True):
     for episode in range(episodes):
         key, reset_key = jax.random.split(key)
         obs, state = env.reset(reset_key, params)
-        policy, initial_value = network.apply(model_params, obs)
+        raw_policy, initial_value = network.apply(model_params, obs)
         episode_return = jnp.float32(0.0)
         episode_length = 0
         illegal_actions = 0
         initial_critics.append(float(initial_value))
 
         for _ in range(10_000):
-            policy, value = network.apply(model_params, obs)
+            raw_policy, value = network.apply(model_params, obs)
+            legal = legal_action_mask(
+                state.grid, state.tiles, state.available_tiles
+            )
+            policy = mask_policy(raw_policy, legal)
             entropies.append(float(policy.entropy()))
-            legal = obs[-action_dim:] > 0.5
             if greedy:
                 action = jnp.argmax(policy.logits).astype(jnp.int32)
             else:

@@ -52,7 +52,6 @@ def make_ppo_policy(checkpoint_dir):
                     current_grid.reshape(-1).astype(jnp.float32),
                     tile_matrices.reshape(-1).astype(jnp.float32),
                     available.astype(jnp.float32),
-                    mask.astype(jnp.float32),
                 )
             )
             policy, _ = network.apply(params, obs)
