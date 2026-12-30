@@ -138,7 +138,7 @@ def make_train(config):
                 train_state, env_state, last_obs, rng = runner_state
                 rng, action_rng = jax.random.split(rng)
                 raw_pi, value = network.apply(train_state.params, last_obs)
-                legal_actions = legal_action_mask(
+                legal_actions = jax.vmap(legal_action_mask)(
                     env_state.env_state.grid,
                     env_state.env_state.tiles,
                     env_state.env_state.available_tiles,
