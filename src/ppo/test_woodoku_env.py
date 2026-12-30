@@ -2,29 +2,32 @@ import jax
 import jax.numpy as jnp
 from flax import serialization
 
-from src.env.actions import step
+from src.ppo.actions import step as ppo_step
 from src.ppo.woodoku_env import (
     NUM_ACTIONS,
     OBSERVATION_SIZE,
     Woodoku,
     legal_action_mask,
-    ppo_clear_reward,
 )
 from src.ppo.ppo import ActorCritic, save_actor_critic
 
 
-def test_ppo_reward_subtracts_tile_size():
+def test_ppo_reward_rewards_preserving_empty_units():
     empty_grid = jnp.zeros((9, 9), dtype=jnp.int32)
-    _, valid, reward = step(empty_grid, 0, 80)
+    _, valid, reward = ppo_step(empty_grid, 0, 80)
 
     assert bool(valid)
-    assert int(ppo_clear_reward(reward, 0)) == 0
+    assert float(reward) == 0.25
 
-    almost_full_row = empty_grid.at[0, :8].set(1)
-    _, valid, reward = step(almost_full_row, 0, 8)
+
+def test_ppo_reward_combines_clear_and_preservation_rewards():
+    almost_full_row = jnp.zeros((9, 9), dtype=jnp.int32)
+    almost_full_row = almost_full_row.at[0, :8].set(1)
+
+    _, valid, reward = ppo_step(almost_full_row, 0, 8)
 
     assert bool(valid)
-    assert int(ppo_clear_reward(reward, 0)) == 9
+    assert float(reward) == 10.0
 
 
 def test_reset_exposes_legal_actions_and_step_places_a_tile():
