@@ -40,7 +40,7 @@ class ActorCritic(nn.Module):
         features = jnp.concatenate((grid, tiles, available_tiles), axis=-1)
 
         features = nn.Conv(
-            32,
+            64,
             (3, 3),
             padding="SAME",
             kernel_init=orthogonal(np.sqrt(2)),
@@ -49,7 +49,7 @@ class ActorCritic(nn.Module):
         )(features)
         features = activation(features)
         features = nn.Conv(
-            64,
+            128,
             (3, 3),
             padding="SAME",
             kernel_init=orthogonal(np.sqrt(2)),
@@ -58,7 +58,7 @@ class ActorCritic(nn.Module):
         )(features)
         features = activation(features)
         features = nn.Conv(
-            64,
+            128,
             (3, 3),
             padding="SAME",
             kernel_init=orthogonal(np.sqrt(2)),
@@ -66,10 +66,19 @@ class ActorCritic(nn.Module):
             name="cnn_conv_2",
         )(features)
         features = activation(features)
+        features = nn.Conv(
+            128,
+            (3, 3),
+            padding="SAME",
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="cnn_conv_3",
+        )(features)
+        features = activation(features)
         features = features.reshape(features.shape[:-3] + (-1,))
 
         shared = nn.Dense(
-            256,
+            512,
             kernel_init=orthogonal(np.sqrt(2)),
             bias_init=constant(0.0),
             name="cnn_dense",
@@ -77,7 +86,7 @@ class ActorCritic(nn.Module):
         shared = activation(shared)
 
         actor = nn.Dense(
-            256,
+            512,
             kernel_init=orthogonal(np.sqrt(2)),
             bias_init=constant(0.0),
             name="actor_hidden",
@@ -89,7 +98,7 @@ class ActorCritic(nn.Module):
         pi = distrax.Categorical(logits=actor_logits)
 
         critic = nn.Dense(
-            256,
+            512,
             kernel_init=orthogonal(np.sqrt(2)),
             bias_init=constant(0.0),
             name="critic_hidden",
