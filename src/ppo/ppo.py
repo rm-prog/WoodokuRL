@@ -122,7 +122,7 @@ def save_actor_critic(params, output_dir: str | Path) -> None:
     for name in ("actor", "critic"):
         branch_params = {
             key: value for key, value in model_params.items()
-            if key.startswith(f"{name}_") or key == "cnn"
+            if key.startswith(f"{name}_") or key.startswith("cnn_")
         }
         if not branch_params:
             raise ValueError(f"No {name} parameters found in the model tree")

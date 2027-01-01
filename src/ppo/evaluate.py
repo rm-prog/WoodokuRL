@@ -17,7 +17,7 @@ def load_actor_critic(checkpoint_dir, action_dim, obs_shape, rng=jax.random.key(
         template = {
             name: value
             for name, value in model_params.items()
-            if name.startswith(f"{branch}_") or name == "cnn"
+            if name.startswith(f"{branch}_") or name.startswith("cnn_")
         }
         restored = serialization.from_bytes(
             template,
