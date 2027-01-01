@@ -272,12 +272,12 @@ def make_train(config):
 
 if __name__ == "__main__":
     config = {
-        "NUM_ENVS": 4,
+        "NUM_ENVS": 16,
         "NUM_STEPS": 128,
-        "TOTAL_TIMESTEPS": 500_000,
+        "TOTAL_TIMESTEPS": 5_000_000,
         "UPDATE_EPOCHS": 4,
         "NUM_MINIBATCHES": 4,
-        "GAMMA": 0.99,
+        "GAMMA": 0.995,
         "MAX_GRAD_NORM": 0.5,
         "ACTIVATION": "tanh",
         "ANNEAL_LR": True,
