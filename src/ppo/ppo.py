@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 from flax.training.train_state import TrainState
 import distrax
+from src.config import GRID_SIZE, NUM_TILES
 from src.ppo.wrappers import LogWrapper
 from src.ppo.woodoku_env import Woodoku, legal_action_mask
 
@@ -20,22 +21,79 @@ class ActorCritic(nn.Module):
     @nn.compact
     def __call__(self, x):
         activation = nn.relu if self.activation == "relu" else nn.tanh
-        actor = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
-                         bias_init=constant(0.0), name="actor_hidden_0")(x)
-        actor = activation(actor)
-        actor = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
-                         bias_init=constant(0.0), name="actor_hidden_1")(actor)
+
+        grid_size = GRID_SIZE * GRID_SIZE
+        grid = x[..., :grid_size].reshape(
+            x.shape[:-1] + (GRID_SIZE, GRID_SIZE, 1)
+        )
+        tiles = x[..., grid_size:grid_size * (NUM_TILES + 1)].reshape(
+            x.shape[:-1] + (NUM_TILES, GRID_SIZE, GRID_SIZE)
+        )
+        tiles = jnp.moveaxis(tiles, -3, -1)
+        available_tiles = x[..., grid_size * (NUM_TILES + 1):].reshape(
+            x.shape[:-1] + (NUM_TILES,)
+        )
+        available_tiles = jnp.broadcast_to(
+            available_tiles[..., None, None, :],
+            grid.shape[:-1] + (NUM_TILES,),
+        )
+        features = jnp.concatenate((grid, tiles, available_tiles), axis=-1)
+
+        features = nn.Conv(
+            32,
+            (3, 3),
+            padding="SAME",
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="cnn_conv_0",
+        )(features)
+        features = activation(features)
+        features = nn.Conv(
+            64,
+            (3, 3),
+            padding="SAME",
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="cnn_conv_1",
+        )(features)
+        features = activation(features)
+        features = nn.Conv(
+            64,
+            (3, 3),
+            padding="SAME",
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="cnn_conv_2",
+        )(features)
+        features = activation(features)
+        features = features.reshape(features.shape[:-3] + (-1,))
+
+        shared = nn.Dense(
+            256,
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="cnn_dense",
+        )(features)
+        shared = activation(shared)
+
+        actor = nn.Dense(
+            256,
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="actor_hidden",
+        )(shared)
         actor = activation(actor)
         actor_logits = nn.Dense(
             self.action_dim, kernel_init=orthogonal(0.01),
             bias_init=constant(0.0), name="actor_logits")(actor)
         pi = distrax.Categorical(logits=actor_logits)
 
-        critic = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
-                          bias_init=constant(0.0), name="critic_hidden_0")(x)
-        critic = activation(critic)
-        critic = nn.Dense(1024, kernel_init=orthogonal(np.sqrt(2)),
-                          bias_init=constant(0.0), name="critic_hidden_1")(critic)
+        critic = nn.Dense(
+            256,
+            kernel_init=orthogonal(np.sqrt(2)),
+            bias_init=constant(0.0),
+            name="critic_hidden",
+        )(shared)
         critic = activation(critic)
         critic = nn.Dense(1, kernel_init=orthogonal(1.0),
                           bias_init=constant(0.0), name="critic_value")(critic)
@@ -64,7 +122,7 @@ def save_actor_critic(params, output_dir: str | Path) -> None:
     for name in ("actor", "critic"):
         branch_params = {
             key: value for key, value in model_params.items()
-            if key.startswith(f"{name}_")
+            if key.startswith(f"{name}_") or key == "cnn"
         }
         if not branch_params:
             raise ValueError(f"No {name} parameters found in the model tree")
